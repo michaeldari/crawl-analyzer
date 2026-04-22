@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import useSWR from 'swr';
 import Layout from '@/components/Layout';
 import DataTable from '@/components/DataTable';
@@ -16,14 +17,21 @@ function buildQuery(filters: Record<string, string>) {
 }
 
 export default function PagesList() {
+  const router = useRouter();
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [httpStatus, setHttpStatus] = useState('');
   const [domainId, setDomainId] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const filters: Record<string, string> = {};
-  if (search) filters.search = search;
+  if (debouncedSearch) filters.search = debouncedSearch;
   if (httpStatus) filters.http_status = httpStatus;
   if (domainId) filters.domain = domainId;
 
@@ -34,9 +42,7 @@ export default function PagesList() {
     setExporting(true);
     setExportError(null);
     try {
-      const body = {
-        filter_params: filters,
-      };
+      const body = { filter_params: filters };
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/exports/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -45,21 +51,30 @@ export default function PagesList() {
       if (!res.ok) {
         throw new Error(`export failed: ${res.status}`);
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'export.csv';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      const contentType = res.headers.get('Content-Type') || '';
+      if (contentType.startsWith('text/csv')) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `export_${Date.now()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } else {
+        // Large export queued — redirect to exports page
+        const job: ExportJob = await res.json();
+        router.push(`/exports?queued=${job.id}`);
+      }
     } catch (e: unknown) {
       setExportError(e instanceof Error ? e.message : String(e));
     } finally {
       setExporting(false);
     }
   }
+
+  const hasFilters = Object.keys(filters).length > 0;
 
   return (
     <Layout>
@@ -92,9 +107,11 @@ export default function PagesList() {
           onChange={(e) => setHttpStatus(e.target.value)}
         />
       </div>
-      {isLoading && <div className="text-gray-500">Loading…</div>}
+      {(!data || isLoading) && <div className="text-gray-500">Loading…</div>}
       {data && data.results.length === 0 && (
-        <div className="text-gray-500 py-8 text-center">No results found</div>
+        <div className="text-gray-500 py-8 text-center">
+          {hasFilters ? 'No results found for the current filters.' : 'No pages found.'}
+        </div>
       )}
       {data && data.results.length > 0 && (
         <DataTable

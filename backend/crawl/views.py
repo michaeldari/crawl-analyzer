@@ -1,4 +1,5 @@
 import csv
+import time
 
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
@@ -21,6 +22,8 @@ from .serializers import (
     PageDetailSerializer,
     ExportJobSerializer,
 )
+
+_SYNC_EXPORT_ROW_LIMIT = 500
 
 
 class DomainViewSet(viewsets.ReadOnlyModelViewSet):
@@ -96,6 +99,8 @@ class ExportJobViewSet(viewsets.ModelViewSet):
     http_method_names = ['get', 'post', 'head', 'options']
 
     def create(self, request, *args, **kwargs):
+        from .tasks import build_export
+
         filter_params = request.data.get('filter_params') or {}
 
         qs = Page.objects.select_related('domain').all()
@@ -109,16 +114,25 @@ class ExportJobViewSet(viewsets.ModelViewSet):
             search = filter_params['search']
             qs = qs.filter(title__icontains=search) | qs.filter(url__icontains=search)
 
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename="export.csv"'
-        writer = csv.writer(response)
-        writer.writerow(['url', 'host', 'http_status', 'title', 'language', 'fetched_at'])
-        for page in qs.iterator():
-            writer.writerow([
-                page.url, page.domain.host, page.http_status,
-                page.title, page.language or '', page.fetched_at.isoformat(),
-            ])
-        return response
+        row_count = qs.count()
+
+        if row_count <= _SYNC_EXPORT_ROW_LIMIT:
+            filename = f'export_{int(time.time())}.csv'
+            response = HttpResponse(content_type='text/csv')
+            response['Content-Disposition'] = f'attachment; filename="{filename}"'
+            writer = csv.writer(response)
+            writer.writerow(['url', 'host', 'http_status', 'title', 'language', 'fetched_at'])
+            for page in qs.iterator():
+                writer.writerow([
+                    page.url, page.domain.host, page.http_status,
+                    page.title, page.language or '', page.fetched_at.isoformat(),
+                ])
+            return response
+
+        job = ExportJob.objects.create(filter_params=filter_params)
+        build_export.delay(job.id)
+        serializer = ExportJobSerializer(job)
+        return Response(serializer.data, status=status.HTTP_202_ACCEPTED)
 
     @action(detail=True, methods=['get'])
     def download(self, request, pk=None):

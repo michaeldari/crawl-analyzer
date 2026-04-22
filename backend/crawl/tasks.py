@@ -42,19 +42,25 @@ def build_export(export_job_id: int) -> None:
     filename = f'export_{job.id}.csv'
     path = os.path.join(settings.EXPORTS_ROOT, filename)
 
-    row_count = 0
-    with open(path, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(['url', 'host', 'http_status', 'title', 'language', 'fetched_at'])
-        for page in qs.iterator():
-            writer.writerow([
-                page.url, page.domain.host, page.http_status,
-                page.title, page.language or '', page.fetched_at.isoformat(),
-            ])
-            row_count += 1
+    try:
+        row_count = 0
+        with open(path, 'w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(['url', 'host', 'http_status', 'title', 'language', 'fetched_at'])
+            for page in qs.iterator():
+                writer.writerow([
+                    page.url, page.domain.host, page.http_status,
+                    page.title, page.language or '', page.fetched_at.isoformat(),
+                ])
+                row_count += 1
 
-    job.status = 'completed'
-    job.file_path = path
-    job.row_count = row_count
-    job.completed_at = timezone.now()
-    job.save(update_fields=['status', 'file_path', 'row_count', 'completed_at'])
+        job.status = 'completed'
+        job.file_path = path
+        job.row_count = row_count
+        job.completed_at = timezone.now()
+        job.save(update_fields=['status', 'file_path', 'row_count', 'completed_at'])
+    except Exception as exc:
+        job.status = 'failed'
+        job.error = {'message': str(exc)}
+        job.save(update_fields=['status', 'error'])
+        raise
