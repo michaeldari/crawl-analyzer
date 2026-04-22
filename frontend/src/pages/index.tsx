@@ -22,17 +22,14 @@ export default function Home() {
   const [backlinksLoading, setBacklinksLoading] = useState(false);
 
   useEffect(() => {
-    setInterval(() => {
+    function fetchStats() {
       apiFetch<Stats>('/api/stats/')
-        .then((s) => {
-          setStats(s);
-          setStatsError(null);
-        })
+        .then((s) => { setStats(s); setStatsError(null); })
         .catch((e) => setStatsError(e.message));
-    }, 5000);
-    apiFetch<Stats>('/api/stats/')
-      .then((s) => setStats(s))
-      .catch((e) => setStatsError(e.message));
+    }
+    fetchStats();
+    const id = setInterval(fetchStats, 5000);
+    return () => clearInterval(id);
   }, []);
 
   useEffect(() => {
@@ -44,6 +41,13 @@ export default function Home() {
 
   useEffect(() => {
     if (!selectedDomain) return;
+
+    // Use the cached backlink count from the domain list if available
+    if (selectedDomain.backlink_count != null) {
+      setBacklinks(selectedDomain.backlink_count);
+      return;
+    }
+
     setBacklinks(null);
     setBacklinksLoading(true);
     apiFetch<{ backlink_count: number }>(`/api/domains/${selectedDomain.id}/backlinks/`)

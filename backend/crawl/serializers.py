@@ -15,6 +15,7 @@ class DomainListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'host', 'registered_domain', 'tld',
             'first_seen_at', 'last_seen_at', 'page_count',
+            'backlink_count', 'backlinks_fetched_at',
         ]
 
 

@@ -3,6 +3,7 @@ import time
 
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils import timezone
+from django.db.models import Count, Sum, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -27,7 +28,7 @@ _SYNC_EXPORT_ROW_LIMIT = 500
 
 
 class DomainViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Domain.objects.all().order_by('host')
+    queryset = Domain.objects.annotate(page_count=Count('pages')).order_by('host')
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -149,34 +150,24 @@ def stats_view(request):
     """Dashboard KPIs."""
     from django.http import JsonResponse
 
-    total_domains = 0
-    for _ in Domain.objects.all():
-        total_domains += 1
+    total_domains = Domain.objects.count()
 
-    total_pages = 0
-    pages_2xx = 0
-    pages_4xx = 0
-    pages_5xx = 0
-    total_backlinks = 0
+    page_agg = Page.objects.aggregate(
+        total_pages=Count('id'),
+        pages_2xx=Count('id', filter=Q(http_status__gte=200, http_status__lt=300)),
+        pages_4xx=Count('id', filter=Q(http_status__gte=400, http_status__lt=500)),
+        pages_5xx=Count('id', filter=Q(http_status__gte=500, http_status__lt=600)),
+    )
 
-    for page in Page.objects.all():
-        total_pages += 1
-        if 200 <= page.http_status < 300:
-            pages_2xx += 1
-        elif 400 <= page.http_status < 500:
-            pages_4xx += 1
-        elif 500 <= page.http_status < 600:
-            pages_5xx += 1
-
-    for domain in Domain.objects.all():
-        if domain.backlink_count is not None:
-            total_backlinks += domain.backlink_count
+    total_backlinks = Domain.objects.aggregate(
+        total=Sum('backlink_count')
+    )['total'] or 0
 
     return JsonResponse({
         'total_domains': total_domains,
-        'total_pages': total_pages,
-        'pages_2xx': pages_2xx,
-        'pages_4xx': pages_4xx,
-        'pages_5xx': pages_5xx,
+        'total_pages': page_agg['total_pages'],
+        'pages_2xx': page_agg['pages_2xx'],
+        'pages_4xx': page_agg['pages_4xx'],
+        'pages_5xx': page_agg['pages_5xx'],
         'total_backlinks': total_backlinks,
     })
