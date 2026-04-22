@@ -37,7 +37,6 @@ export interface PageSummary {
   fetched_at: string;
   title: string;
   language: string | null;
-  links: PageLink[];
 }
 
 export interface PageDetail extends PageSummary {

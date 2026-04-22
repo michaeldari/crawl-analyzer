@@ -35,10 +35,11 @@ class DomainViewSet(viewsets.ReadOnlyModelViewSet):
     def insights(self, request, pk=None):
         domain = self.get_object()
 
-        score = fetch_domain_authority(domain.host)
-        domain.authority_score = score
-        domain.authority_fetched_at = timezone.now()
-        domain.save(update_fields=['authority_score', 'authority_fetched_at'])
+        if domain.authority_score is None:
+            score = fetch_domain_authority(domain.host)
+            domain.authority_score = score
+            domain.authority_fetched_at = timezone.now()
+            domain.save(update_fields=['authority_score', 'authority_fetched_at'])
 
         return Response({
             'domain': domain.host,
@@ -50,10 +51,11 @@ class DomainViewSet(viewsets.ReadOnlyModelViewSet):
     def backlinks(self, request, pk=None):
         domain = self.get_object()
 
-        count = fetch_backlink_count(domain.host)
-        domain.backlink_count = count
-        domain.backlinks_fetched_at = timezone.now()
-        domain.save(update_fields=['backlink_count', 'backlinks_fetched_at'])
+        if domain.backlink_count is None:
+            count = fetch_backlink_count(domain.host)
+            domain.backlink_count = count
+            domain.backlinks_fetched_at = timezone.now()
+            domain.save(update_fields=['backlink_count', 'backlinks_fetched_at'])
 
         return Response({
             'domain': domain.host,
